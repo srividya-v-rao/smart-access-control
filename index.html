@@ -15,7 +15,33 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <div class="app">
+
+  <!-- ============ SIGN-IN GATE ============ -->
+  <div id="auth-screen" class="auth-screen">
+    <div class="auth-card">
+      <div class="auth-logo">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5l8-3z"/></svg>
+      </div>
+      <h1>Smart Access Control</h1>
+      <p class="muted">Sign in once to set up chamber access on this device.</p>
+
+      <form id="login-form" class="auth-form" autocomplete="on">
+        <label class="field">
+          <span>Username</span>
+          <input id="login-user" type="text" placeholder="Enter username" autocomplete="username" required />
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input id="login-pass" type="password" placeholder="Enter password" autocomplete="current-password" required />
+        </label>
+        <p id="login-error" class="auth-error" hidden>Invalid username or password.</p>
+        <button type="submit" class="btn btn-primary btn-full">Sign In</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ============ MAIN APP ============ -->
+  <div id="main-app" class="app" hidden>
 
     <!-- Sidebar (laptop) / Bottom nav (phone) -->
     <nav class="nav" aria-label="Main navigation">
@@ -41,15 +67,15 @@
     </nav>
 
     <main class="content">
-      <div class="demo-banner" role="status">
-        <span class="dot"></span>no hardware is connected
+      <div id="demo-banner" class="demo-banner" role="status">
+        <span class="dot"></span>Demo Mode &mdash; No hardware connected
       </div>
 
       <!-- ============ HOME ============ -->
       <section id="view-home" class="view active">
         <header class="page-head">
           <div>
-            <p class="eyebrow">Welcome back, Owner</p>
+            <p class="eyebrow">HOD Chamber</p>
             <h1>Smart Access Control</h1>
           </div>
           <span id="conn-pill" class="pill pill-online">
@@ -59,7 +85,7 @@
 
         <div class="grid">
           <article class="card door-card" id="door-card" data-state="locked">
-            <p class="card-label">Front Door</p>
+            <p class="card-label">Chamber Door</p>
 
             <div class="door-icon" aria-hidden="true">
               <svg id="lock-svg" viewBox="0 0 64 64">
@@ -81,7 +107,6 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
               Lock Door
             </button>
-           
           </article>
 
           <div class="stack">
@@ -89,7 +114,7 @@
               <p class="card-label">Quick Status</p>
               <ul class="status-list">
                 <li><span>Raspberry Pi</span><strong id="home-pi">Online</strong></li>
-                <li><span>Mode</span><strong>Demo</strong></li>
+                <li><span>Mode</span><strong id="home-mode">Demo</strong></li>
                 <li><span>Last action</span><strong id="home-last">None yet</strong></li>
               </ul>
             </article>
@@ -128,16 +153,15 @@
             <li><span>Connection type</span><strong>Wi-Fi</strong></li>
             <li><span>Device address</span><strong id="device-address">Not configured</strong></li>
             <li><span>Last checked</span><strong id="device-checked">&mdash;</strong></li>
-            <li><span>Mode</span><strong> </strong></li>
+            <li><span>Mode</span><strong id="device-mode">Demo</strong></li>
           </ul>
 
           <div class="btn-row">
             <button id="check-btn" class="btn btn-primary">Check Connection</button>
             <button id="toggle-conn-btn" class="btn btn-secondary">Simulate Offline</button>
+            <button id="logout-btn" class="btn btn-secondary">Sign Out</button>
           </div>
         </article>
-
-       
       </section>
 
       <!-- ============ HISTORY ============ -->
@@ -154,7 +178,6 @@
           <ul id="history-list" class="history-list"></ul>
           <p id="history-empty" class="muted center" hidden>No activity yet. Try opening the door from Home.</p>
         </article>
-        <p class="tiny muted center">History is stored only in this browser.</p>
       </section>
     </main>
   </div>

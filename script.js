@@ -1,22 +1,24 @@
 /* =====================================================
    Smart Access Control - script.js
-   DEMO MODE: no real hardware communication happens.
    ===================================================== */
 
 /* ---------- 1. CONFIG ---------- */
 const CONFIG = {
-  DEMO_MODE: true,                 // set to false when the Pi is ready
-  PI_BASE_URL: "",                 // e.g. "http://192.168.1.50:5000"  (future)
-  API_TOKEN: "",                   // secret token shared with the Pi   (future)
+  DEMO_MODE: true,                 // Set to false when connecting to the real Raspberry Pi
+  PI_BASE_URL: "http://192.168.1.50:5000", // Replace with your Pi's local IP address
+  API_TOKEN: "",                   // Optional secret token if added to Flask later
+
+  // Shared credentials for one-time device setup
+  AUTH_USER: "smartaccess",
+  AUTH_PASS: "mini1008",
+
+  STORAGE_KEY_AUTH: "sac_auth_v1",
   STORAGE_KEY_HISTORY: "sac_history_v1",
   STORAGE_KEY_DOOR: "sac_door_v1",
   MAX_HISTORY: 50,
 };
 
-/* ---------- 2. DEVICE API LAYER ----------
-   The UI only talks to these three functions.
-   Today they are simulated. Later, replace the simulated
-   branch with real fetch() calls (see notes at the bottom). */
+/* ---------- 2. DEVICE API LAYER ---------- */
 const DeviceAPI = {
   simulatedOnline: true,
 
@@ -25,10 +27,20 @@ const DeviceAPI = {
       await delay(600);
       return this.simulatedOnline;
     }
-    // FUTURE: real check
-    // const res = await fetch(`${CONFIG.PI_BASE_URL}/status`, { headers: authHeaders() });
-    // return res.ok;
-    return false;
+    try {
+      const controller = new AbortController();
+      const id = setTimeout(() => controller.abort(), 3000);
+      const res = await fetch(`${CONFIG.PI_BASE_URL}/status`, {
+        headers: authHeaders(),
+        signal: controller.signal,
+      });
+      clearTimeout(id);
+      this.simulatedOnline = res.ok;
+      return res.ok;
+    } catch (e) {
+      this.simulatedOnline = false;
+      return false;
+    }
   },
 
   async openDoor() {
@@ -37,11 +49,12 @@ const DeviceAPI = {
       if (!this.simulatedOnline) throw new Error("Raspberry Pi is offline");
       return { ok: true };
     }
-    // FUTURE: real command
-    // const res = await fetch(`${CONFIG.PI_BASE_URL}/open`, { method: "POST", headers: authHeaders() });
-    // if (!res.ok) throw new Error("Pi rejected the command");
-    // return res.json();
-    throw new Error("Real mode not implemented yet");
+    const res = await fetch(`${CONFIG.PI_BASE_URL}/unlock`, {
+      method: "POST",
+      headers: authHeaders(),
+    });
+    if (!res.ok) throw new Error("Pi rejected the unlock command");
+    return { ok: true };
   },
 
   async lockDoor() {
@@ -50,8 +63,12 @@ const DeviceAPI = {
       if (!this.simulatedOnline) throw new Error("Raspberry Pi is offline");
       return { ok: true };
     }
-    // FUTURE: real command (may not be needed if the Pi auto-relocks)
-    throw new Error("Real mode not implemented yet");
+    const res = await fetch(`${CONFIG.PI_BASE_URL}/lock`, {
+      method: "POST",
+      headers: authHeaders(),
+    });
+    if (!res.ok) throw new Error("Pi rejected the lock command");
+    return { ok: true };
   },
 };
 
@@ -60,7 +77,11 @@ const $ = (id) => document.getElementById(id);
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function authHeaders() {
-  return { "Authorization": "Bearer " + CONFIG.API_TOKEN, "Content-Type": "application/json" };
+  const headers = { "Content-Type": "application/json" };
+  if (CONFIG.API_TOKEN) {
+    headers["Authorization"] = "Bearer " + CONFIG.API_TOKEN;
+  }
+  return headers;
 }
 
 function safeGet(key, fallback) {
@@ -82,13 +103,48 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-/* ---------- 4. STATE ---------- */
+/* ---------- 4. AUTH GATE ---------- */
+function isAuthenticated() {
+  return safeGet(CONFIG.STORAGE_KEY_AUTH, false) === true;
+}
+
+function updateAuthUI() {
+  const authed = isAuthenticated();
+  $("auth-screen").hidden = authed;
+  $("main-app").hidden = !authed;
+}
+
+$("login-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const user = $("login-user").value.trim();
+  const pass = $("login-pass").value;
+
+  if (user === CONFIG.AUTH_USER && pass === CONFIG.AUTH_PASS) {
+    safeSet(CONFIG.STORAGE_KEY_AUTH, true);
+    $("login-error").hidden = true;
+    $("login-form").reset();
+    updateAuthUI();
+    renderAll();
+    toast("Signed in — device saved", "success");
+  } else {
+    $("login-error").hidden = false;
+  }
+});
+
+$("logout-btn").addEventListener("click", () => {
+  if (confirm("Sign out on this device? You will need the username and password to sign back in.")) {
+    safeSet(CONFIG.STORAGE_KEY_AUTH, false);
+    updateAuthUI();
+  }
+});
+
+/* ---------- 5. STATE ---------- */
 let doorLocked = safeGet(CONFIG.STORAGE_KEY_DOOR, true);
 let history = safeGet(CONFIG.STORAGE_KEY_HISTORY, []);
 let busy = false;
 let lastChecked = null;
 
-/* ---------- 5. TOAST ---------- */
+/* ---------- 6. TOAST ---------- */
 let toastTimer;
 function toast(message, type = "success") {
   const t = $("toast");
@@ -98,7 +154,7 @@ function toast(message, type = "success") {
   toastTimer = setTimeout(() => (t.className = "toast"), 2600);
 }
 
-/* ---------- 6. RENDERING ---------- */
+/* ---------- 7. RENDERING ---------- */
 function renderDoor() {
   $("door-card").dataset.state = doorLocked ? "locked" : "unlocked";
   $("door-status").textContent = doorLocked ? "LOCKED" : "UNLOCKED";
@@ -110,6 +166,11 @@ function renderDoor() {
 function renderConnection() {
   const online = DeviceAPI.simulatedOnline;
   const label = online ? "Pi Online" : "Pi Offline";
+  const modeLabel = CONFIG.DEMO_MODE ? "Demo" : "Live";
+
+  $("demo-banner").hidden = !CONFIG.DEMO_MODE;
+  $("home-mode").textContent = modeLabel;
+  $("device-mode").textContent = modeLabel;
 
   $("conn-pill").className = "pill " + (online ? "pill-online" : "pill-offline");
   $("conn-pill-text").textContent = label;
@@ -117,9 +178,12 @@ function renderConnection() {
 
   $("device-pill").className = "pill " + (online ? "pill-online" : "pill-offline");
   $("device-pill").innerHTML = '<span class="dot"></span>' + (online ? "Online" : "Offline");
-  $("device-text").textContent = online ? "Simulated connection is healthy" : "Simulated connection lost";
+  $("device-text").textContent = CONFIG.DEMO_MODE
+    ? (online ? "Simulated connection is healthy" : "Simulated connection lost")
+    : (online ? "Connected to Raspberry Pi" : "Cannot reach Raspberry Pi");
   $("device-address").textContent = CONFIG.PI_BASE_URL || "Not configured";
   $("device-checked").textContent = lastChecked ? formatTime(lastChecked) : "\u2014";
+  $("toggle-conn-btn").hidden = !CONFIG.DEMO_MODE;
   $("toggle-conn-btn").textContent = online ? "Simulate Offline" : "Simulate Online";
 }
 
@@ -132,8 +196,8 @@ function historyItemHtml(item) {
     <li class="history-item">
       <span class="h-icon ${isOpen ? "open" : "lock"}">${isOpen ? ICON_OPEN : ICON_LOCK}</span>
       <span class="h-text">
-        <strong>${isOpen ? "Door opened manually" : "Door locked manually"}</strong>
-        <small>${escapeHtml(formatTime(item.time))} &middot; Demo</small>
+        <strong>${isOpen ? "Door opened" : "Door locked"}</strong>
+        <small>${escapeHtml(formatTime(item.time))} &middot; ${item.mode || "Demo"}</small>
       </span>
     </li>`;
 }
@@ -159,9 +223,13 @@ function renderAll() {
   renderHistory();
 }
 
-/* ---------- 7. ACTIONS ---------- */
+/* ---------- 8. ACTIONS ---------- */
 function addHistory(type) {
-  history.unshift({ type, time: Date.now() });
+  history.unshift({
+    type,
+    time: Date.now(),
+    mode: CONFIG.DEMO_MODE ? "Demo" : "Live",
+  });
   history = history.slice(0, CONFIG.MAX_HISTORY);
   safeSet(CONFIG.STORAGE_KEY_HISTORY, history);
 }
@@ -176,7 +244,7 @@ async function handleOpen() {
     doorLocked = false;
     safeSet(CONFIG.STORAGE_KEY_DOOR, doorLocked);
     addHistory("open");
-    toast("Door unlocked ", "success");
+    toast("Door unlocked", "success");
   } catch (err) {
     toast(err.message, "error");
   } finally {
@@ -195,7 +263,7 @@ async function handleLock() {
     doorLocked = true;
     safeSet(CONFIG.STORAGE_KEY_DOOR, doorLocked);
     addHistory("lock");
-    toast("Door locked ", "success");
+    toast("Door locked", "success");
   } catch (err) {
     toast(err.message, "error");
   } finally {
@@ -236,7 +304,7 @@ function handleClear() {
   }
 }
 
-/* ---------- 8. NAVIGATION ---------- */
+/* ---------- 9. NAVIGATION ---------- */
 function showView(name) {
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + name));
   document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
@@ -253,7 +321,8 @@ $("check-btn").addEventListener("click", handleCheck);
 $("toggle-conn-btn").addEventListener("click", handleToggleConn);
 $("clear-btn").addEventListener("click", handleClear);
 
-/* ---------- 9. START ---------- */
+/* ---------- 10. START ---------- */
+updateAuthUI();
 renderAll();
 
 if ("serviceWorker" in navigator) {
@@ -261,27 +330,3 @@ if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("service-worker.js").catch((e) => console.warn("SW failed", e));
   });
 }
-
-/* =====================================================
-   FUTURE: REAL RASPBERRY PI INTEGRATION (notes)
-
-   Idea: run a tiny web server on the Pi (e.g. Python Flask).
-   Endpoints:
-     GET  /status  -> { "online": true }
-     POST /open    -> triggers the relay for ~5 seconds, then relocks
-
-   Security (important - do NOT skip):
-   1. Require a secret token: the app sends
-      "Authorization: Bearer <long random token>", the Pi rejects anything else.
-   2. Keep it on your home Wi-Fi only. Do NOT port-forward the Pi to the internet.
-      If remote access is needed later, use a VPN such as Tailscale (free personal plan).
-   3. Use HTTPS if possible. Browsers block an HTTPS page (like a hosted PWA)
-      from calling plain http:// devices ("mixed content"), so either serve the
-      app from the Pi itself over the same protocol, or add HTTPS to the Pi.
-   4. Add a rate limit and log every request on the Pi.
-   5. Never hard-code a real token in a public GitHub repo.
-
-   Pi side needs CORS enabled if the app is served from a different address.
-   Then: set CONFIG.DEMO_MODE = false, fill PI_BASE_URL and API_TOKEN,
-   and uncomment the fetch() calls inside DeviceAPI.
-   ===================================================== */

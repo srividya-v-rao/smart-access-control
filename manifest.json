@@ -1,7 +1,7 @@
 {
   "name": "Smart Access Control",
   "short_name": "Access Control",
-  "description": "Manual door control and access history for the Smart Access Control project (demo mode).",
+  "description": "Manual door control and access history for the Smart Access Control project .",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
