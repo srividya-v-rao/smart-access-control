@@ -1,17 +1,10 @@
-// =====================================================
-// 1. CONFIGURATION & DEFAULT TUNNEL URL
-// =====================================================
-const DEFAULT_DEVICE_URL = "https://societies-laura-frontier-services.trycloudflare.com";
+const DEFAULT_DEVICE_URL = "https://debug-pop-coal-revelation.trycloudflare.com";
 const STORAGE_KEY_URL = "smartdoor_device_url";
 const POLL_INTERVAL_MS = 3000;
 
 let deviceUrl = (localStorage.getItem(STORAGE_KEY_URL) || DEFAULT_DEVICE_URL).replace(/\/+$/, "");
-let pollTimer = null;
 let isBusy = false;
 
-// =====================================================
-// 2. DOM HELPER
-// =====================================================
 function $(selector) {
   return document.querySelector(selector);
 }
@@ -39,9 +32,6 @@ function setBadgeState(isOnline, isUnlocked) {
   }
 }
 
-// =====================================================
-// 3. API COMMUNICATION (CORS-ENABLED FETCH)
-// =====================================================
 async function apiRequest(endpoint, method = "GET", bodyObj = null) {
   const url = `${deviceUrl}${endpoint}`;
   const controller = new AbortController();
@@ -68,7 +58,7 @@ async function apiRequest(endpoint, method = "GET", bodyObj = null) {
 
     const contentType = response.headers.get("content-type") || "";
     if (!response.ok || !contentType.includes("application/json")) {
-      throw new Error(`HTTP ${response.status} (Tunnel warming up or offline)`);
+      throw new Error(`HTTP ${response.status} (Tunnel offline or warming up)`);
     }
 
     return await response.json();
@@ -78,9 +68,6 @@ async function apiRequest(endpoint, method = "GET", bodyObj = null) {
   }
 }
 
-// =====================================================
-// 4. STATUS POLLING & UI SYNC
-// =====================================================
 async function fetchDoorStatus() {
   try {
     const data = await apiRequest("/status", "GET");
@@ -99,15 +86,17 @@ async function fetchDoorStatus() {
     return data;
   } catch (err) {
     setBadgeState(false, false);
-    setText(["#system-status", ".system-status"], "OFFLINE / RECONNECTING");
-    console.warn("[SmartDoor] Status poll failed:", err.message);
+    setText(["#system-status", ".system-status"], "OFFLINE");
     return null;
   }
 }
 
-// =====================================================
-// 5. DOOR LOCK / UNLOCK ACTIONS
-// =====================================================
+function setButtonsDisabled(disabled) {
+  document.querySelectorAll("#btn-unlock, #btn-lock, .btn-unlock, .btn-lock").forEach((btn) => {
+    btn.disabled = disabled;
+  });
+}
+
 async function unlockDoor() {
   if (isBusy) return;
   isBusy = true;
@@ -150,17 +139,8 @@ async function lockDoor() {
   }
 }
 
-function setButtonsDisabled(disabled) {
-  document.querySelectorAll("#btn-unlock, #btn-lock, .btn-unlock, .btn-lock").forEach((btn) => {
-    btn.disabled = disabled;
-  });
-}
-
-// =====================================================
-// 6. CHANGE TUNNEL URL HANDLER
-// =====================================================
 function changeDeviceUrl(newUrlInput) {
-  const raw = typeof newUrlInput === "string"
+  const raw = typeof newUrlInput === "string" && newUrlInput.trim()
     ? newUrlInput
     : prompt("Enter Raspberry Pi Cloudflare URL:", deviceUrl);
 
@@ -178,9 +158,6 @@ function changeDeviceUrl(newUrlInput) {
   fetchDoorStatus();
 }
 
-// =====================================================
-// 7. INITIALIZE EVENT LISTENERS & AUTO-POLLING
-// =====================================================
 document.addEventListener("DOMContentLoaded", () => {
   setText(["#active-url", "#device-url-display", ".device-url"], deviceUrl);
 
@@ -201,12 +178,10 @@ document.addEventListener("DOMContentLoaded", () => {
   const checkBtn = $("#btn-check-connection, .btn-check-connection");
   if (checkBtn) checkBtn.addEventListener("click", fetchDoorStatus);
 
-  // Initial status fetch + periodic polling
   fetchDoorStatus();
-  pollTimer = setInterval(fetchDoorStatus, POLL_INTERVAL_MS);
+  setInterval(fetchDoorStatus, POLL_INTERVAL_MS);
 });
 
-// Expose functions globally for inline HTML onclick="..." handlers
 window.unlockDoor = unlockDoor;
 window.lockDoor = lockDoor;
 window.changeDeviceUrl = changeDeviceUrl;
