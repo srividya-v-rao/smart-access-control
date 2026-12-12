@@ -4,8 +4,8 @@
 
 /* ---------- 1. CONFIG ---------- */
 const CONFIG = {
-  DEMO_MODE: false,                 // Set to false when connecting to the real Raspberry Pi
-  PI_BASE_URL: "https://moment-jpeg-value-faced.trycloudflare.com", // Replace with your Pi's local IP address
+  DEMO_MODE: false,                    // Set to false when connecting to the real Raspberry Pi
+  PI_BASE_URL: "https://yamaha-tokyo-worm-keyboard.trycloudflare.com", // Replace with your Pi's local IP address
   API_TOKEN: "",                   // Optional secret token if added to Flask later
 
   // Shared credentials for one-time device setup
