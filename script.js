@@ -5,7 +5,7 @@
 /* ---------- 1. CONFIG ---------- */
 const CONFIG = {
   DEMO_MODE: false,
-  DEFAULT_PI_URL: "https://liabilities-opening-deployment-hamburg.trycloudflare.com",
+  DEFAULT_PI_URL: "https://start-features-processors-reduction.trycloudflare.com",
   API_TOKEN: "",
 
   AUTH_USER: "smartaccess",
