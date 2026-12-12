@@ -5,7 +5,7 @@
 /* ---------- 1. CONFIG ---------- */
 const CONFIG = {
   DEMO_MODE: false,                    // Set to false when connecting to the real Raspberry Pi
-  PI_BASE_URL: "https://prevention-constitutes-executed-sensor.trycloudflare.com",  API_TOKEN: "",                   // Optional secret token if added to Flask later
+  PI_BASE_URL: "https://usa-safari-matthew-filters.trycloudflare.com",  API_TOKEN: "",                   // Optional secret token if added to Flask later
 
   // Shared credentials for one-time device setup
   AUTH_USER: "smartaccess",
