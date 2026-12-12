@@ -1,73 +1,79 @@
 /* =====================================================
-   Smart Access Control - script.js
+   Smart Access Control - script.js (Cloudflare Global)
    ===================================================== */
 
 /* ---------- 1. CONFIG ---------- */
 const CONFIG = {
-  DEMO_MODE: false,                    // Set to false when connecting to the real Raspberry Pi
-  PI_BASE_URL: "https://resident-elevation-blair-porcelain.trycloudflare.com",
-  API_TOKEN: "",                       // Optional secret token if added to Flask later
+  DEMO_MODE: false,
+  DEFAULT_PI_URL: "https://liabilities-opening-deployment-hamburg.trycloudflare.com",
+  API_TOKEN: "",
 
-  // Shared credentials for one-time device setup
   AUTH_USER: "smartaccess",
   AUTH_PASS: "mini1008",
 
   STORAGE_KEY_AUTH: "sac_auth_v1",
   STORAGE_KEY_HISTORY: "sac_history_v1",
   STORAGE_KEY_DOOR: "sac_door_v1",
+  STORAGE_KEY_URL: "sac_pi_url_v1",
   MAX_HISTORY: 50,
 };
 
-/* ---------- 2. DEVICE API LAYER ---------- */
-const DeviceAPI = {
-  simulatedOnline: true,
+function getPiUrl() {
+  const saved = safeGet(CONFIG.STORAGE_KEY_URL, "");
+  return (saved || CONFIG.DEFAULT_PI_URL).replace(/\/+$/, "");
+}
 
-  async checkConnection() {
+/* ---------- 2. GLOBAL DEVICE API LAYER ---------- */
+const DeviceAPI = {
+  online: false,
+
+  async fetchStatus() {
     if (CONFIG.DEMO_MODE) {
-      await delay(600);
-      return this.simulatedOnline;
+      await delay(400);
+      this.online = true;
+      return { ok: true, relay: "OFF", door: "CLOSED" };
     }
     try {
       const controller = new AbortController();
-      const id = setTimeout(() => controller.abort(), 3000);
-      const res = await fetch(`${CONFIG.PI_BASE_URL}/status`, {
+      const id = setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(`${getPiUrl()}/status`, {
         headers: authHeaders(),
         signal: controller.signal,
       });
       clearTimeout(id);
-      this.simulatedOnline = res.ok;
-      return res.ok;
+      if (!res.ok) throw new Error("Offline");
+      const data = await res.json();
+      this.online = true;
+      return { ok: true, ...data };
     } catch (e) {
-      this.simulatedOnline = false;
-      return false;
+      this.online = false;
+      return { ok: false };
     }
   },
 
   async openDoor() {
     if (CONFIG.DEMO_MODE) {
-      await delay(700);
-      if (!this.simulatedOnline) throw new Error("Raspberry Pi is offline");
+      await delay(500);
       return { ok: true };
     }
-    const res = await fetch(`${CONFIG.PI_BASE_URL}/unlock`, {
+    const res = await fetch(`${getPiUrl()}/unlock`, {
       method: "POST",
       headers: authHeaders(),
     });
-    if (!res.ok) throw new Error("Pi rejected the unlock command");
+    if (!res.ok) throw new Error("Pi rejected unlock command");
     return { ok: true };
   },
 
   async lockDoor() {
     if (CONFIG.DEMO_MODE) {
       await delay(500);
-      if (!this.simulatedOnline) throw new Error("Raspberry Pi is offline");
       return { ok: true };
     }
-    const res = await fetch(`${CONFIG.PI_BASE_URL}/lock`, {
+    const res = await fetch(`${getPiUrl()}/lock`, {
       method: "POST",
       headers: authHeaders(),
     });
-    if (!res.ok) throw new Error("Pi rejected the lock command");
+    if (!res.ok) throw new Error("Pi rejected lock command");
     return { ok: true };
   },
 };
@@ -88,10 +94,17 @@ function safeGet(key, fallback) {
   try {
     const v = localStorage.getItem(key);
     return v ? JSON.parse(v) : fallback;
-  } catch (e) { return fallback; }
+  } catch (e) {
+    return fallback;
+  }
 }
+
 function safeSet(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* ignore */ }
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (e) {
+    /* ignore */
+  }
 }
 
 function formatTime(ts) {
@@ -124,8 +137,8 @@ $("login-form").addEventListener("submit", (e) => {
     $("login-error").hidden = true;
     $("login-form").reset();
     updateAuthUI();
-    renderAll();
-    toast("Signed in — device saved", "success");
+    syncFromPi();
+    toast("Signed in — global access active", "success");
   } else {
     $("login-error").hidden = false;
   }
@@ -158,15 +171,15 @@ function toast(message, type = "success") {
 function renderDoor() {
   $("door-card").dataset.state = doorLocked ? "locked" : "unlocked";
   $("door-status").textContent = doorLocked ? "LOCKED" : "UNLOCKED";
-  $("door-sub").textContent = doorLocked ? "Your door is secure." : "Door is open.";
+  $("door-sub").textContent = doorLocked ? "Your door is secure." : "Door is unlocked.";
   $("open-btn").disabled = busy || !doorLocked;
   $("lock-btn").disabled = busy || doorLocked;
 }
 
 function renderConnection() {
-  const online = DeviceAPI.simulatedOnline;
-  const label = online ? "Pi Online" : "Pi Offline";
-  const modeLabel = CONFIG.DEMO_MODE ? "Demo" : "Live";
+  const online = DeviceAPI.online;
+  const label = online ? "Pi Online (Global)" : "Pi Offline";
+  const modeLabel = CONFIG.DEMO_MODE ? "Demo" : "Global Live";
 
   $("demo-banner").hidden = !CONFIG.DEMO_MODE;
   $("home-mode").textContent = modeLabel;
@@ -178,13 +191,12 @@ function renderConnection() {
 
   $("device-pill").className = "pill " + (online ? "pill-online" : "pill-offline");
   $("device-pill").innerHTML = '<span class="dot"></span>' + (online ? "Online" : "Offline");
-  $("device-text").textContent = CONFIG.DEMO_MODE
-    ? (online ? "Simulated connection is healthy" : "Simulated connection lost")
-    : (online ? "Connected to Raspberry Pi" : "Cannot reach Raspberry Pi");
-  $("device-address").textContent = CONFIG.PI_BASE_URL || "Not configured";
+  $("device-text").textContent = online
+    ? "Connected globally to Raspberry Pi"
+    : "Cannot reach Raspberry Pi";
+  $("device-address").textContent = getPiUrl() || "Not configured";
   $("device-checked").textContent = lastChecked ? formatTime(lastChecked) : "\u2014";
   $("toggle-conn-btn").hidden = !CONFIG.DEMO_MODE;
-  $("toggle-conn-btn").textContent = online ? "Simulate Offline" : "Simulate Online";
 }
 
 const ICON_OPEN = '<svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/></svg>';
@@ -196,8 +208,8 @@ function historyItemHtml(item) {
     <li class="history-item">
       <span class="h-icon ${isOpen ? "open" : "lock"}">${isOpen ? ICON_OPEN : ICON_LOCK}</span>
       <span class="h-text">
-        <strong>${isOpen ? "Door opened" : "Door locked"}</strong>
-        <small>${escapeHtml(formatTime(item.time))} &middot; ${item.mode || "Demo"}</small>
+        <strong>${isOpen ? "Door unlocked" : "Door locked"}</strong>
+        <small>${escapeHtml(formatTime(item.time))} &middot; Global</small>
       </span>
     </li>`;
 }
@@ -213,7 +225,7 @@ function renderHistory() {
     : '<li class="muted tiny">No activity yet.</li>';
 
   $("home-last").textContent = history.length
-    ? (history[0].type === "open" ? "Opened" : "Locked") + " \u00b7 " + formatTime(history[0].time)
+    ? (history[0].type === "open" ? "Unlocked" : "Locked") + " \u00b7 " + formatTime(history[0].time)
     : "None yet";
 }
 
@@ -223,12 +235,22 @@ function renderAll() {
   renderHistory();
 }
 
-/* ---------- 8. ACTIONS ---------- */
+/* ---------- 8. GLOBAL SYNC & LOCK/UNLOCK ACTIONS ---------- */
+async function syncFromPi() {
+  const res = await DeviceAPI.fetchStatus();
+  lastChecked = Date.now();
+  if (res.ok && res.relay) {
+    doorLocked = res.relay === "OFF";
+    safeSet(CONFIG.STORAGE_KEY_DOOR, doorLocked);
+  }
+  renderAll();
+  return res.ok;
+}
+
 function addHistory(type) {
   history.unshift({
     type,
     time: Date.now(),
-    mode: CONFIG.DEMO_MODE ? "Demo" : "Live",
   });
   history = history.slice(0, CONFIG.MAX_HISTORY);
   safeSet(CONFIG.STORAGE_KEY_HISTORY, history);
@@ -237,14 +259,14 @@ function addHistory(type) {
 async function handleOpen() {
   if (busy) return;
   busy = true;
-  $("open-btn").textContent = "Sending command...";
+  $("open-btn").textContent = "Unlocking...";
   renderDoor();
   try {
     await DeviceAPI.openDoor();
     doorLocked = false;
     safeSet(CONFIG.STORAGE_KEY_DOOR, doorLocked);
     addHistory("open");
-    toast("Door unlocked", "success");
+    toast("Door unlocked globally", "success");
   } catch (err) {
     toast(err.message, "error");
   } finally {
@@ -257,17 +279,19 @@ async function handleOpen() {
 async function handleLock() {
   if (busy) return;
   busy = true;
+  $("lock-btn").textContent = "Locking...";
   renderDoor();
   try {
     await DeviceAPI.lockDoor();
     doorLocked = true;
     safeSet(CONFIG.STORAGE_KEY_DOOR, doorLocked);
     addHistory("lock");
-    toast("Door locked", "success");
+    toast("Door locked globally", "success");
   } catch (err) {
     toast(err.message, "error");
   } finally {
     busy = false;
+    $("lock-btn").textContent = "Lock Door";
     renderAll();
   }
 }
@@ -277,21 +301,12 @@ async function handleCheck() {
   btn.disabled = true;
   btn.textContent = "Checking...";
   try {
-    const ok = await DeviceAPI.checkConnection();
-    lastChecked = Date.now();
-    toast(ok ? "Pi reachable" : "Pi not reachable", ok ? "success" : "error");
+    const ok = await syncFromPi();
+    toast(ok ? "Pi reachable globally" : "Pi not reachable", ok ? "success" : "error");
   } finally {
     btn.disabled = false;
     btn.textContent = "Check Connection";
-    renderConnection();
   }
-}
-
-function handleToggleConn() {
-  DeviceAPI.simulatedOnline = !DeviceAPI.simulatedOnline;
-  lastChecked = Date.now();
-  renderConnection();
-  toast(DeviceAPI.simulatedOnline ? "Simulated: Pi online" : "Simulated: Pi offline", "success");
 }
 
 function handleClear() {
@@ -318,12 +333,26 @@ document.querySelectorAll("[data-view]").forEach((el) =>
 $("open-btn").addEventListener("click", handleOpen);
 $("lock-btn").addEventListener("click", handleLock);
 $("check-btn").addEventListener("click", handleCheck);
-$("toggle-conn-btn").addEventListener("click", handleToggleConn);
 $("clear-btn").addEventListener("click", handleClear);
+
+if ($("edit-url-btn")) {
+  $("edit-url-btn").addEventListener("click", async () => {
+    const current = getPiUrl();
+    const next = prompt("Paste new Cloudflare URL:", current);
+    if (!next || !next.trim()) return;
+    safeSet(CONFIG.STORAGE_KEY_URL, next.trim().replace(/\/+$/, ""));
+    renderConnection();
+    toast("URL saved — checking...", "success");
+    await syncFromPi();
+  });
+}
 
 /* ---------- 10. START ---------- */
 updateAuthUI();
 renderAll();
+if (isAuthenticated()) {
+  syncFromPi();
+}
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
