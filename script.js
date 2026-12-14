@@ -5,7 +5,7 @@
 /* ---------- 1. CONFIG ---------- */
 const CONFIG = {
   DEMO_MODE: false,                    // Set to false when connecting to the real Raspberry Pi
-  PI_BASE_URL:"http://10.197.206.157:5000",                 // Optional secret token if added to Flask later
+  PI_BASE_URL:"https://srividyadoor.shares.zrok.io",                 // Optional secret token if added to Flask later
 
   // Shared credentials for one-time device setup
   AUTH_USER: "smartaccess",
